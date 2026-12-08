@@ -1,0 +1,1 @@
+https://github.com/devkitPro/pacman-packages/tree/04a4bdcbeafad1b1317a6eb3e06b640d25b2f0f2/switch/zlib

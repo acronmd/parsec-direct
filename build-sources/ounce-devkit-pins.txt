@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MIT
+#
+# The sources that build/make-devkit.sh builds the devkit from: a name, the
+# repository and the commit. make-devkit.sh fetches each into sources/<name>.
+libounce https://github.com/ouncebrew/libounce.git 9382b1ec48ac5dabdaf52f1f99e0c0aacd02cd2f
+ouncevk  https://github.com/ouncebrew/ouncevk.git  f5afcd27a98d47a35b7091b097ffd7f46b0be3e4
+kaihen   https://github.com/ouncebrew/kaihen.git   eb81e1912586d32de96678153b7f806fca4a17e9

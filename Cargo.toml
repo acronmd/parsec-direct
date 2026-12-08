@@ -1,0 +1,19 @@
+[package]
+name = "parsec-direct"
+version = "1.0.0"
+authors = ["acronmd"]
+license = "GPL-3.0-only"
+edition = "2024"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+lowlat-core = { path = "vendor/lowlat-core" }
+hmac = { version = "0.12", default-features = false }
+sha2 = { version = "0.10", default-features = false }
+
+[profile.release]
+panic = "abort"
+lto = "fat"
+codegen-units = 1

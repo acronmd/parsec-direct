@@ -1,0 +1,1 @@
+https://github.com/devkitPro/pacman-packages/tree/ae822f217fda2f75a52cc26b65c92a033171cb63/switch/harfbuzz

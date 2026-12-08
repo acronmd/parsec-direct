@@ -1,0 +1,1 @@
+https://github.com/devkitPro/pacman-packages/tree/0710ee69536055a548d580c85a2ccd263b6e4374/switch/bzip2

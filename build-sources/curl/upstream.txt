@@ -1,0 +1,1 @@
+https://github.com/devkitPro/pacman-packages/tree/9937f6ac3171c5dba7324de8edb4e6cc3af3c01f/switch/curl

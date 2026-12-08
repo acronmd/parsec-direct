@@ -1,0 +1,13 @@
+[package]
+name = "lowlat-core"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+aes-gcm = { version = "0.10", default-features = false, features = ["aes"] }
+hmac = { version = "0.12", default-features = false }
+sha1 = { version = "0.10", default-features = false }
+md-5 = { version = "0.10", default-features = false }
+zeroize = { version = "1", default-features = false }

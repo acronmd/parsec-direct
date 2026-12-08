@@ -1,0 +1,1 @@
+https://github.com/devkitPro/pacman-packages/tree/dd229fafc9f667d1a9c017f4749c39501a59065d/switch/libpng

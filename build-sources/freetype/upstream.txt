@@ -1,0 +1,1 @@
+https://github.com/devkitPro/pacman-packages/tree/5c61fc95ec540fa70b4049eab55238916542de7a/switch/freetype
