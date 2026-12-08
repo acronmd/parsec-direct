@@ -1,12 +1,14 @@
 # Parsec Direct
 
-An unofficial Parsec-compatible streaming client for Nintendo Switch 2, maintained by acronmd. Sign in on the console, choose an available computer, and connect. Your friend can run the official Parsec host. The native client handles signaling, input, video and audio on the Switch 2.
+An unofficial Parsec-compatible streaming client for Nintendo Switch 2, Supports signing in with Parsec account info and connecting with the official client. The native client handles signaling, input, video and audio on the Switch 2.
 
 ## Install and play
 
 On a homebrew-enabled Switch 2, copy the standalone NRO to `sd:/switch/parsec-direct/` and launch it from the homebrew menu. Sign in with your Parsec account and enter a two-factor code if prompted. Your host must be online and grant you access. The client needs a reachable direct UDP path between peers. Relay fallback is unavailable in this version.
 
-Settings include fit and integer scaling, output canvas, fixed bitrate and an adaptive bitrate ceiling. Remember Login defaults to off. Enabling it saves a reusable session token on the SD card. Keep session.txt private. For troubleshooting, review and redact addresses and identifiers from `sd:/switch/parsec-direct/video.log` before sharing it.
+Settings include fit and integer scaling, output canvas, fixed bitrate and an adaptive bitrate ceiling. Remember Login defaults to off. Enabling it saves a reusable session token on the SD card. Do NOT share session.txt. For troubleshooting, review and redact addresses and identifiers from `sd:/switch/parsec-direct/video.log` before making an issue.
+
+Make an issue for any bugs or issues if you want me to fix/implement them in future versions. This version is very much the minimum version that works, and I haven't been able to verify that 1440p / integer scaled 720p works because I don't have easy access to the official Windows client for testing.
 
 | While streaming | Action |
 | --- | --- |
