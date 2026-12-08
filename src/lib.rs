@@ -1,57 +1,11 @@
 #![cfg_attr(target_os = "none", no_std)]
 
-use core::slice;
-use hmac::{Hmac, Mac};
-use lowlat_core::envelope::{Cipher, Envelope};
-use sha2::Sha256;
-
-const CHALLENGE: usize = 16;
-
-fn handoff_material(key: &[u8], challenge: &[u8], prefix: &[u8]) -> [u8; 36] {
-    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC accepts arbitrary key sizes");
-    mac.update(b"parsec-direct-handoff-v1");
-    mac.update(challenge);
-    mac.update(prefix);
-    let mut material = [0; 36];
-    material[..32].copy_from_slice(&mac.finalize().into_bytes());
-    material[32..].copy_from_slice(prefix);
-    material
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn nx_seal(
-    key: *const u8,
-    prefix: *const u8,
-    input: *const u8,
-    length: usize,
-    output: *mut u8,
-    capacity: usize,
-) -> usize {
-    if !(CHALLENGE..=2048).contains(&length) {
-        return 0;
-    }
-    let input = unsafe { slice::from_raw_parts(input, length) };
-    let material = unsafe {
-        handoff_material(
-            slice::from_raw_parts(key, 32),
-            &input[..CHALLENGE],
-            slice::from_raw_parts(prefix, 4),
-        )
-    };
-    let Ok(env) = Envelope::from_credential(&material, Cipher::Aes256) else {
-        return 0;
-    };
-    env.seal(1, input, unsafe {
-        slice::from_raw_parts_mut(output, capacity)
-    })
-    .unwrap_or(0)
-}
-
 #[cfg(target_os = "none")]
 mod horizon {
     extern crate alloc;
 
-    use super::*;
+    use core::slice;
+    use lowlat_core::envelope::{Cipher, Envelope};
     use alloc::{vec, vec::Vec};
     use core::alloc::{GlobalAlloc, Layout};
     use core::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -1087,86 +1041,4 @@ mod horizon {
         mapped.port() != 0
     }
 
-    #[unsafe(no_mangle)]
-    unsafe extern "C" fn nx_run(
-        key: *const u8,
-        prefix: *const u8,
-        challenge: *const u8,
-        sealed: *const u8,
-        length: usize,
-        local: *const u8,
-        seed: *const u8,
-    ) -> i32 {
-        if length > 2048 {
-            return 1;
-        }
-        let (challenge, sealed, local, seed) = unsafe {
-            (
-                slice::from_raw_parts(challenge, CHALLENGE),
-                slice::from_raw_parts(sealed, length),
-                *(local as *const [u8; 4]),
-                *(seed as *const [u8; 16]),
-            )
-        };
-        let material = unsafe {
-            handoff_material(
-                slice::from_raw_parts(key, 32),
-                challenge,
-                slice::from_raw_parts(prefix, 4),
-            )
-        };
-        let Ok(envelope) = Envelope::from_credential(&material, Cipher::Aes256) else {
-            return 1;
-        };
-        let mut clear = [0; 2048];
-        let Ok(opened) = envelope.open(sealed, &mut clear) else {
-            return 2;
-        };
-        let Some((echo, config)) = opened.cleartext.split_at_checked(CHALLENGE) else {
-            return 2;
-        };
-        if echo != challenge {
-            return 2;
-        }
-        let Ok(config) = core::str::from_utf8(config) else {
-            return 3;
-        };
-        run(config, local.into(), seed).unwrap_or(3)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn handoff_authenticates_only_for_the_matching_challenge() {
-        let key = [9; 32];
-        let prefix = [7; 4];
-        let message = b"0123456789abcdefconfig";
-        let mut sealed = [0; 128];
-        let size = unsafe {
-            nx_seal(
-                key.as_ptr(),
-                prefix.as_ptr(),
-                message.as_ptr(),
-                message.len(),
-                sealed.as_mut_ptr(),
-                sealed.len(),
-            )
-        };
-        let mut output = [0; 128];
-        let good = handoff_material(&key, &message[..16], &prefix);
-        let envelope = Envelope::from_credential(&good, Cipher::Aes256).unwrap();
-        assert_eq!(
-            envelope
-                .open(&sealed[..size], &mut output)
-                .unwrap()
-                .cleartext,
-            message
-        );
-        let bad = handoff_material(&key, &[0; 16], &prefix);
-        let other = Envelope::from_credential(&bad, Cipher::Aes256).unwrap();
-        assert!(other.open(&sealed[..size], &mut output).is_err());
-    }
 }

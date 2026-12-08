@@ -9,7 +9,6 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <poll.h>
 #include <stdio.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -24,7 +23,6 @@
 #define MIN_ADAPTIVE 10U
 #define MAX_ADAPTIVE 80U
 #define ADAPTIVE_STEP 5U
-#define CONTROL_PORT 44902
 #define MEDIA_PORT 44903
 
 static PadState pad;
@@ -144,8 +142,6 @@ void nx_rumble(unsigned low, unsigned high)
     }
 }
 
-extern int nx_run(const unsigned char *, const unsigned char *, const unsigned char *,
-                  const unsigned char *, size_t, const unsigned char *, const unsigned char *);
 
 static void sample_pad(void *unused)
 {
@@ -720,90 +716,6 @@ static void configure_udp_buffer(int fd)
     frame_log("UDP SO_RCVBUF bytes: before=%d requested=%d granted=%d", before, requested, granted);
 }
 
-static bool io_all(int fd, unsigned char *buffer, size_t len, bool sending)
-{
-    double deadline = nx_time() + 55000.0;
-    while (len && nx_running() && nx_time() < deadline) {
-        struct pollfd p = {.fd = fd, .events = sending ? POLLOUT : POLLIN};
-        int ready = poll(&p, 1, 200);
-        if (ready == 0 || (ready < 0 && errno == EINTR))
-            continue;
-        if (ready < 0 || !(p.revents & p.events))
-            return false;
-        ssize_t count = sending ? send(fd, buffer, len, 0) : recv(fd, buffer, len, 0);
-        if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
-            continue;
-        if (count <= 0)
-            return false;
-        buffer += count;
-        len -= (size_t)count;
-    }
-    return len == 0;
-}
-
-static void attempt(struct in_addr local, struct in_addr mac, const unsigned char *key)
-{
-    struct sockaddr_in udp = {.sin_family = AF_INET, .sin_addr = local,
-                              .sin_port = htons(MEDIA_PORT)};
-    struct sockaddr_in tcp = {.sin_family = AF_INET, .sin_addr = mac,
-                              .sin_port = htons(CONTROL_PORT)};
-    media_fd = socket(AF_INET, SOCK_DGRAM, 0);
-    if (media_fd < 0 || fcntl(media_fd, F_SETFL, O_NONBLOCK) < 0 ||
-        bind(media_fd, (struct sockaddr *)&udp, sizeof(udp)) < 0) {
-        printf("Could not bind UDP %d (errno %d). Check the Switch IP.\n", MEDIA_PORT, errno);
-        return;
-    }
-    configure_udp_buffer(media_fd);
-    int control = socket(AF_INET, SOCK_STREAM, 0);
-    if (control < 0) {
-        puts("Could not open signaling handoff socket.");
-        return;
-    }
-    if (fcntl(control, F_SETFL, O_NONBLOCK) < 0) {
-        close(control);
-        puts("Could not set handoff socket nonblocking.");
-        return;
-    }
-    int connected = connect(control, (struct sockaddr *)&tcp, sizeof(tcp));
-    if (connected < 0 && errno == EINPROGRESS) {
-        struct pollfd p = {.fd = control, .events = POLLOUT};
-        int error = 0;
-        socklen_t len = sizeof(error);
-        if (poll(&p, 1, 5000) > 0 && getsockopt(control, SOL_SOCKET, SO_ERROR, &error, &len) == 0 &&
-            error == 0)
-            connected = 0;
-    }
-    unsigned char challenge[16], seed[16], header[8], sealed[2048];
-    randomGet(challenge, sizeof(challenge));
-    randomGet(seed, sizeof(seed));
-    if (connected < 0 || !io_all(control, challenge, sizeof(challenge), true) ||
-        !io_all(control, header, sizeof(header), false)) {
-        close(control);
-        puts("No signaling handoff. Check the helper terminal.");
-        return;
-    }
-    size_t length = ((size_t)header[4] << 24) | ((size_t)header[5] << 16) |
-                    ((size_t)header[6] << 8) | header[7];
-    if (!length || length > sizeof(sealed) || !io_all(control, sealed, length, false)) {
-        close(control);
-        puts("Invalid handoff length.");
-        return;
-    }
-    start_stream_controls();
-    int status = nx_run(key, header, challenge, sealed, length,
-                        (const unsigned char *)&local, seed);
-    stop_stream_controls();
-    stop_rumble();
-    frame_log("Controller rumble received=%u applied=%u", rumble.received, rumble.applied);
-    close(control);
-    sound_close();
-    frame_close();
-    if (status) {
-        printf("FAIL stage %d\n", status);
-        frame_log("Probe failure stage %d", status);
-    }
-}
-
 unsigned nx_video_profile(void)
 {
     return chosen_height;
@@ -866,33 +778,6 @@ static void save_quality(void)
 void nx_bitrate_requested(unsigned mbps)
 {
     frame_log("Requested host bitrate cap: %u Mbps", mbps);
-}
-
-typedef struct {
-    const char *name;
-    struct in_addr helper;
-    struct in_addr local;
-    unsigned char key[32];
-} Connection;
-
-static bool load_connection(Connection *connection, const char *path, const char *name)
-{
-    char helper_ip[16], switch_ip[16], hex[65], extra;
-    FILE *file = fopen(path, "r");
-    if (!file)
-        return false;
-    int fields = fscanf(file, "%15s %15s %64s %c", helper_ip, switch_ip, hex, &extra);
-    fclose(file);
-    if (fields != 3 || strlen(hex) != 64 || strspn(hex, "0123456789abcdefABCDEF") != 64 ||
-        inet_pton(AF_INET, helper_ip, &connection->helper) != 1 ||
-        inet_pton(AF_INET, switch_ip, &connection->local) != 1)
-        return false;
-    for (size_t i = 0; i < sizeof(connection->key); ++i) {
-        char pair[] = {hex[i * 2], hex[i * 2 + 1], 0};
-        connection->key[i] = (unsigned char)strtoul(pair, NULL, 16);
-    }
-    connection->name = name;
-    return true;
 }
 
 static void screen_header(const char *title)
@@ -1447,7 +1332,7 @@ static void show_settings(bool session_active)
         save_quality();
 }
 
-static const Connection *show_home(const Connection *connections, unsigned count)
+static void show_home(void)
 {
     unsigned row = 0;
     bool redraw = true;
@@ -1456,8 +1341,6 @@ static const Connection *show_home(const Connection *connections, unsigned count
             menu_header("Connect");
             screen_row(row == 0, "Parsec computers", "Sign in or browse");
             screen_row(row == 1, "Settings", "Video, network, account");
-            for (unsigned i = 0; i < count; ++i)
-                screen_row(row == i + 2, connections[i].name, "Signaling helper");
             screen_footer("A  Open    X  Computers    +  Settings    B  Exit");
             menu_present();
             redraw = false;
@@ -1471,17 +1354,12 @@ static const Connection *show_home(const Connection *connections, unsigned count
         } else if ((pressed & HidNpadButton_Plus) || ((pressed & HidNpadButton_A) && row == 1)) {
             show_settings(false);
             redraw = true;
-        } else if (pressed & HidNpadButton_A) {
-            frame_set_output(output_height ? output_height : chosen_height, scaling);
-            frame_prefer_gpu(use_gpu);
-            return &connections[row - 2];
         } else if (pressed & (HidNpadButton_Up | HidNpadButton_Down)) {
-            row = step_option(row, count + 2, (pressed & HidNpadButton_Down) != 0);
+            row = step_option(row, 2, (pressed & HidNpadButton_Down) != 0);
             redraw = true;
         }
         svcSleepThread(8000000);
     }
-    return NULL;
 }
 
 int main(void)
@@ -1497,34 +1375,7 @@ int main(void)
     mouse_open();
     load_quality();
 
-    Connection connections[3];
-    unsigned count = 0;
-    if (load_connection(&connections[count], CONFIG_DIR "deck.txt", "Steam Deck"))
-        ++count;
-    if (load_connection(&connections[count], CONFIG_DIR "mac.txt", "Mac"))
-        ++count;
-    if (load_connection(&connections[count], CONFIG_DIR "settings.txt", "Default"))
-        ++count;
-
-    const Connection *selected = show_home(connections, count);
-    if (selected) {
-        char detail[96];
-        snprintf(detail, sizeof(detail), "Waiting for %s signaling...", selected->name);
-        status_screen("Connecting", detail, "Plus + Minus  Cancel");
-        Result result = socketInitializeDefault();
-        if (R_SUCCEEDED(result)) {
-            attempt(selected->local, selected->helper, selected->key);
-            if (media_fd >= 0)
-                close(media_fd);
-            socketExit();
-        } else {
-            frame_log("Socket initialization failed: 0x%x", result);
-        }
-        if (!stop_requested) {
-            status_screen("Connection ended", "See video.log for details.", "B  Exit");
-            wait_status_back();
-        }
-    }
+    show_home();
     if (quality_changed)
         save_quality();
     ui_shutdown();

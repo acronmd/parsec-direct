@@ -10,8 +10,6 @@ crate-type = ["staticlib"]
 
 [dependencies]
 lowlat-core = { path = "vendor/lowlat-core" }
-hmac = { version = "0.12", default-features = false }
-sha2 = { version = "0.10", default-features = false }
 
 [profile.release]
 panic = "abort"
